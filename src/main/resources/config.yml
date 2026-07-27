@@ -1,0 +1,72 @@
+# Combat Disabled Effects - see the wiki/README for the full explanation of
+# each setting. This file is safe to edit live and reload with /scde reload.
+
+combat:
+  duration-ms: 10000
+  hit-tagging-enabled: true
+  tag-attacker: true
+  tag-victim: true
+  pve-mode: false
+  retag-resets-timer: true
+  reset-on-death: false
+  ignore-creative: false
+  ranged-attacks-tag: true
+  team-tag-attacker: true
+  team-tag-victim: false
+  # safety net: periodically re-verify anyone NOT currently tagged has no
+  # leftover frozen effects (catches a bug/plugin-conflict/desync instead of
+  # only ever restoring exactly once, right when combat ends normally).
+  # Does NOT protect against a server crash losing in-memory frozen state -
+  # same accepted limitation the sibling item-disabling plugin has.
+  passive-restore: true
+  passive-restore-interval-ticks: 20
+
+disabled-effects:
+  # effect type ids (minecraft: namespace optional), resolved via
+  # Registry.EFFECT - unlike item disabling, there's no small canonical
+  # "everyone cares about these" set of effects, so this is a flat,
+  # fully admin-editable list, not named per-type booleans.
+  types:
+    - "speed"
+    - "invisibility"
+    - "night_vision"
+    - "jump_boost"
+    - "fire_resistance"
+    - "water_breathing"
+    - "regeneration"
+    - "strength"
+    - "resistance"
+    - "absorption"
+    - "health_boost"
+    - "slow_falling"
+    - "haste"
+    - "luck"
+  # per-effect override: lets ONE effect type restore earlier (or later)
+  # than the rest of the player's combat tag, on its own timer starting
+  # from the moment IT got suppressed. Each entry: {type: "...", duration-ms: N}
+  # 0/omitted duration-ms (or no entry at all) = use combat.duration-ms.
+  duration-overrides: []
+
+proximity:
+  enabled: false
+  distance: 6.0
+  retag-distance: 6.0
+  role-by-movement: false
+  team-tag-proximity: false
+  interval-ticks: 5
+
+teams:
+  request-timeout-seconds: 30
+
+sounds:
+  combat: "block.note_block.bit"
+  combat-pitch: 0.5
+  combat-volume: 1.0
+  safe: "block.note_block.bit"
+  safe-pitch: 1.0
+  safe-volume: 1.0
+
+display:
+  actionbar: true
+  show-disabled-text: true
+  title-on-tag: true

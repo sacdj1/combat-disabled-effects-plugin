@@ -1,0 +1,21 @@
+name: CombatDisabledEffects
+version: ${version}
+main: dev.sacdj.scde.ScdePlugin
+api-version: '26.2'
+author: sacdj
+description: Suppresses potion/status effects (speed, invisibility, regeneration, ...) during PvP combat, using the same hit + proximity tagging model as Combat Disabled Items.
+# classic plugin.yml, not paper-plugin.yml - same portability rationale as
+# the sibling Combat Disabled Items plugin: plain plugin.yml + a standard
+# JavaPlugin main class loads on Spigot/CraftBukkit/Paper/Purpur/Pufferfish
+# and every other Paper-family fork, not just Paper itself.
+commands:
+  scde:
+    description: Combat Disabled Effects command.
+    usage: /scde <reload|status|team|debug|config>
+# no top-level command permission - status/team are meant for any player;
+# admin-only subcommands (reload, config, debug) check scde.admin
+# individually in ScdeCommand.
+permissions:
+  scde.admin:
+    description: Access to /scde admin subcommands (reload, config, debug).
+    default: op
