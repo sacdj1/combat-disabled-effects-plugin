@@ -2,7 +2,10 @@ package dev.sacdj.scde.command;
 
 import dev.sacdj.scde.combat.CombatManager;
 import dev.sacdj.scde.config.ScdeConfig;
+import dev.sacdj.scde.menu.MainMenu;
+import dev.sacdj.scde.menu.MenuManager;
 import dev.sacdj.scde.team.TeamManager;
+import dev.sacdj.scde.util.ChatInputManager;
 import net.md_5.bungee.api.ChatColor;
 import net.md_5.bungee.api.chat.ClickEvent;
 import net.md_5.bungee.api.chat.ComponentBuilder;
@@ -22,13 +25,13 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-/** MVP command set - {@code menu}/{@code export}/{@code import}/
- * {@code customitem}/{@code dummy}/{@code settings} are all deferred until
- * their underlying systems exist (see the sibling item-disabling plugin's
- * ScdiCommand for the pattern to extend this with once they land). */
+/** {@code export}/{@code import}/{@code customitem}/{@code dummy}/
+ * {@code settings} are still deferred until their underlying systems exist
+ * (see the sibling item-disabling plugin's ScdiCommand for the pattern to
+ * extend this with once they land). */
 public final class ScdeCommand implements CommandExecutor, TabCompleter {
 
-    private static final List<String> SUBCOMMANDS = List.of("reload", "status", "team", "debug", "config");
+    private static final List<String> SUBCOMMANDS = List.of("menu", "reload", "status", "team", "debug", "config");
     private static final List<String> DEBUG_SUBCOMMANDS = List.of("tag", "untag");
     private static final List<String> CONFIG_SUBCOMMANDS = List.of("get", "set", "list");
     private static final List<String> TEAM_SUBCOMMANDS = List.of("request", "confirm", "reset");
@@ -36,22 +39,42 @@ public final class ScdeCommand implements CommandExecutor, TabCompleter {
     private final ScdeConfig config;
     private final CombatManager combat;
     private final TeamManager teams;
+    private final MenuManager menuManager;
+    private final ChatInputManager chatInput;
 
-    public ScdeCommand(ScdeConfig config, CombatManager combat, TeamManager teams) {
+    public ScdeCommand(ScdeConfig config, CombatManager combat, TeamManager teams,
+                        MenuManager menuManager, ChatInputManager chatInput) {
         this.config = config;
         this.combat = combat;
         this.teams = teams;
+        this.menuManager = menuManager;
+        this.chatInput = chatInput;
     }
 
     @Override
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, String[] args) {
         if (args.length == 0) {
-            sender.sendMessage(ChatColor.GRAY + "/scde status | team <request|confirm|reset>"
-                    + (sender.hasPermission("scde.admin") ? " | reload | config <get|set|list> | debug <tag|untag>" : ""));
+            if (sender instanceof Player player && player.hasPermission("scde.admin")) {
+                menuManager.open(player, new MainMenu(config, chatInput));
+            } else {
+                sender.sendMessage(ChatColor.GRAY + "/scde status | team <request|confirm|reset>"
+                        + (sender.hasPermission("scde.admin")
+                        ? " | menu | reload | config <get|set|list> | debug <tag|untag>" : ""));
+            }
             return true;
         }
 
         switch (args[0].toLowerCase()) {
+            case "menu" -> {
+                if (!requireAdmin(sender)) {
+                    break;
+                }
+                if (sender instanceof Player player) {
+                    menuManager.open(player, new MainMenu(config, chatInput));
+                } else {
+                    sender.sendMessage(ChatColor.RED + "Only players can open the menu.");
+                }
+            }
             case "reload" -> {
                 if (!requireAdmin(sender)) {
                     break;

@@ -1,7 +1,10 @@
 package dev.sacdj.scde.effect;
 
 import dev.sacdj.scde.config.ScdeConfig;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
 import org.bukkit.entity.Player;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
@@ -26,11 +29,26 @@ import java.util.concurrent.ConcurrentHashMap;
  * it completely unchanged later means the frozen duration/amplifier/flags
  * are never recalculated or degraded - same "paused reality" idea as the
  * sibling plugin restoring the exact original ItemStack, not a rebuilt one.
+ *
+ * <p>{@link #restore} (immediate reapply via {@code addPotionEffect}) is
+ * only used while the player is normally online. On quit, {@link
+ * #stashForRelog} is used instead - a live mutation on a player mid-
+ * disconnect isn't something to keep trusting blind to land in what
+ * actually gets saved to disk (confirmed failing in practice: a frozen
+ * effect reapplied during {@code PlayerQuitEvent} didn't survive a relog).
+ * The frozen data goes into the player's own {@link
+ * org.bukkit.persistence.PersistentDataContainer} instead, reliably saved
+ * as core NBT regardless of disconnect timing, and gets reapplied on their
+ * next {@link #reapplyStashed join}, when they're fully online and normal.
  */
 public final class EffectManager {
 
+    private static final String ENTRY_DELIMITER = ";";
+    private static final String FIELD_DELIMITER = ":";
+
     private final JavaPlugin plugin;
     private final ScdeConfig config;
+    private final NamespacedKey pendingEffectsKey;
 
     private final Map<UUID, Map<PotionEffectType, PotionEffect>> frozen = new ConcurrentHashMap<>();
     private final Map<UUID, List<BukkitTask>> overrideTasks = new ConcurrentHashMap<>();
@@ -38,6 +56,7 @@ public final class EffectManager {
     public EffectManager(JavaPlugin plugin, ScdeConfig config) {
         this.plugin = plugin;
         this.config = config;
+        this.pendingEffectsKey = new NamespacedKey(plugin, "pending_effects");
     }
 
     public void stop() {
@@ -127,6 +146,78 @@ public final class EffectManager {
         }
         for (PotionEffect effect : captured.values()) {
             player.addPotionEffect(effect);
+        }
+    }
+
+    /** Called on quit INSTEAD OF {@link #restore} - a player mid-disconnect
+     * is not somewhere to trust a live {@code addPotionEffect} call landing
+     * in what actually gets saved to disk (see the class-level rationale on
+     * why this exists as a separate path). Serializes the frozen effects
+     * into the player's own {@link org.bukkit.persistence.PersistentDataContainer}
+     * instead - PDC writes are core NBT, saved as part of the same
+     * mechanism that persists the rest of the player's data regardless of
+     * any disconnect-timing question - and reapplies them on their next
+     * {@link #reapplyStashed join} instead, when they're fully online and
+     * normal again. */
+    public void stashForRelog(Player player) {
+        UUID id = player.getUniqueId();
+        cancelOverrideTasks(id);
+        Map<PotionEffectType, PotionEffect> captured = frozen.remove(id);
+        if (captured == null || captured.isEmpty()) {
+            return;
+        }
+        StringBuilder serialized = new StringBuilder();
+        boolean first = true;
+        for (PotionEffect effect : captured.values()) {
+            if (!first) {
+                serialized.append(ENTRY_DELIMITER);
+            }
+            first = false;
+            serialized.append(effect.getType().getKey().getKey()).append(FIELD_DELIMITER)
+                    .append(effect.getDuration()).append(FIELD_DELIMITER)
+                    .append(effect.getAmplifier()).append(FIELD_DELIMITER)
+                    .append(effect.isAmbient() ? 1 : 0).append(FIELD_DELIMITER)
+                    .append(effect.hasParticles() ? 1 : 0).append(FIELD_DELIMITER)
+                    .append(effect.hasIcon() ? 1 : 0);
+        }
+        player.getPersistentDataContainer().set(pendingEffectsKey, PersistentDataType.STRING, serialized.toString());
+    }
+
+    /** Called on join - reverses {@link #stashForRelog}. A no-op if the
+     * player has no pending entry (the overwhelmingly common case: this
+     * only ever writes something for a player who quit while tagged). */
+    public void reapplyStashed(Player player) {
+        String serialized = player.getPersistentDataContainer().get(pendingEffectsKey, PersistentDataType.STRING);
+        if (serialized == null) {
+            return;
+        }
+        player.getPersistentDataContainer().remove(pendingEffectsKey);
+        for (String entry : serialized.split(ENTRY_DELIMITER)) {
+            PotionEffect effect = parseEffect(entry);
+            if (effect != null) {
+                player.addPotionEffect(effect);
+            }
+        }
+    }
+
+    private PotionEffect parseEffect(String entry) {
+        String[] fields = entry.split(FIELD_DELIMITER);
+        if (fields.length != 6) {
+            return null;
+        }
+        PotionEffectType type = Registry.EFFECT.get(NamespacedKey.minecraft(fields[0]));
+        if (type == null) {
+            return null;
+        }
+        try {
+            int duration = Integer.parseInt(fields[1]);
+            int amplifier = Integer.parseInt(fields[2]);
+            boolean ambient = "1".equals(fields[3]);
+            boolean particles = "1".equals(fields[4]);
+            boolean icon = "1".equals(fields[5]);
+            return new PotionEffect(type, duration, amplifier, ambient, particles, icon);
+        } catch (NumberFormatException e) {
+            return null;
         }
     }
 

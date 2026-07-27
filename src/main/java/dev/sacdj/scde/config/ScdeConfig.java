@@ -12,6 +12,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -103,6 +104,12 @@ public final class ScdeConfig {
         return cfg.getBoolean("combat.retag-resets-timer", true);
     }
 
+    /** Whether a hit that retags (resets the timer while already tagged)
+     * also gets the same brief actionbar flash a fresh tag does. */
+    public boolean showRetagFlash() {
+        return cfg.getBoolean("combat.show-retag-flash", true);
+    }
+
     public boolean resetOnDeath() {
         return cfg.getBoolean("combat.reset-on-death", false);
     }
@@ -113,6 +120,12 @@ public final class ScdeConfig {
 
     public boolean rangedAttacksTag() {
         return cfg.getBoolean("combat.ranged-attacks-tag", true);
+    }
+
+    /** Snowballs deal 0 damage to players - off by default so a harmless
+     * toss can't tag someone into combat the way a real hit does. */
+    public boolean snowballsTag() {
+        return cfg.getBoolean("combat.snowballs-tag", false);
     }
 
     public boolean teamTagAttacker() {
@@ -148,6 +161,28 @@ public final class ScdeConfig {
             }
         }
         return result;
+    }
+
+    /** Raw ordered id list, for the GUI's index-based add/remove (the menu
+     * needs a stable position per entry to know which one a click removed,
+     * same reasoning as ScdiConfig's CustomItemRule list). */
+    public List<String> disabledEffectTypeIds() {
+        return new ArrayList<>(cfg.getStringList("disabled-effects.types"));
+    }
+
+    public void addDisabledEffectType(String id) {
+        List<String> ids = disabledEffectTypeIds();
+        ids.add(id);
+        set("disabled-effects.types", ids);
+    }
+
+    public void removeDisabledEffectType(int index) {
+        List<String> ids = disabledEffectTypeIds();
+        if (index < 0 || index >= ids.size()) {
+            return;
+        }
+        ids.remove(index);
+        set("disabled-effects.types", ids);
     }
 
     /** 0 means "use combat.duration-ms" (the default/global timer) - reads
@@ -253,6 +288,22 @@ public final class ScdeConfig {
 
     public boolean showTitleOnTag() {
         return cfg.getBoolean("display.title-on-tag", true);
+    }
+
+    /** Fixed color for the "✦" icon specifically, independent of the red/
+     * gold/yellow phase-fade applied to the countdown digits next to it -
+     * default AQUA to visually distinguish from the sibling item-disabling
+     * plugin's default GOLD, particularly useful once both icons show
+     * together in a combined actionbar (see SCDCC). {@code
+     * net.md_5.bungee.api.ChatColor} specifically - matches what
+     * CombatManager's legacy-text building already needs directly. */
+    public net.md_5.bungee.api.ChatColor actionbarIconColor() {
+        try {
+            return net.md_5.bungee.api.ChatColor.valueOf(
+                    cfg.getString("display.icon-color", "AQUA").toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            return net.md_5.bungee.api.ChatColor.AQUA;
+        }
     }
 
     private static Sound soundOrNull(String key) {

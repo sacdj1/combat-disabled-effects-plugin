@@ -8,9 +8,15 @@ combat:
   tag-victim: true
   pve-mode: false
   retag-resets-timer: true
+  # a hit that retags (resets the timer while already tagged) also gets
+  # the same brief actionbar flash a fresh tag does.
+  show-retag-flash: true
   reset-on-death: false
   ignore-creative: false
   ranged-attacks-tag: true
+  # snowballs deal 0 damage to players - off by default so a harmless toss
+  # can't tag someone into combat the way a real hit does.
+  snowballs-tag: false
   team-tag-attacker: true
   team-tag-victim: false
   # safety net: periodically re-verify anyone NOT currently tagged has no
@@ -68,5 +74,11 @@ sounds:
 
 display:
   actionbar: true
+  # fixed color for the "✦" icon specifically, independent of the red/gold/
+  # yellow phase-fade on the countdown digits next to it. Default AQUA to
+  # visually distinguish from the sibling item-disabling plugin's default
+  # GOLD, particularly once both icons show together in a combined
+  # actionbar (see SCDCC, an optional shared component).
+  icon-color: "AQUA"
   show-disabled-text: true
   title-on-tag: true

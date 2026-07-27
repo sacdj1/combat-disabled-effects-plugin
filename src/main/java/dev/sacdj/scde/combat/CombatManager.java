@@ -2,9 +2,12 @@ package dev.sacdj.scde.combat;
 
 import dev.sacdj.scde.config.ScdeConfig;
 import dev.sacdj.scde.effect.EffectManager;
+import dev.sacdj.scdcc.FamilyStatusApi;
+import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import net.kyori.adventure.title.Title;
 import net.md_5.bungee.api.ChatColor;
+import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
@@ -22,11 +25,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * tagged player gets exactly one scheduled expiry task (cancelled and
  * rescheduled on retag), not a global tick loop.
  *
- * <p>MVP display is a plain actionbar line + title-on-tag only - no
- * flash-on-tag animation, floating text-display countdown, or below-name
- * scoreboard timer yet (all straightforward follow-ups, see the sibling
- * plugin's own CombatManager for the pattern to port once this core engine
- * is validated live).
+ * <p>Display is a fresh-tag flash + title-on-tag + steady-state actionbar -
+ * no floating text-display countdown or below-name scoreboard timer yet
+ * (straightforward follow-ups, see the sibling plugin's own CombatManager
+ * for the pattern to port once wanted).
  */
 public final class CombatManager {
 
@@ -37,6 +39,7 @@ public final class CombatManager {
     private final EffectManager effectManager;
 
     private final Map<UUID, CombatState> tagged = new ConcurrentHashMap<>();
+    private final Map<UUID, BukkitTask> flashTasks = new ConcurrentHashMap<>();
     private BukkitTask actionBarTask;
     private BukkitTask passiveRestoreTask;
     private long passiveRestoreTickCounter;
@@ -62,11 +65,28 @@ public final class CombatManager {
         if (passiveRestoreTask != null) {
             passiveRestoreTask.cancel();
         }
+        for (BukkitTask task : flashTasks.values()) {
+            task.cancel();
+        }
+        flashTasks.clear();
+        FamilyStatusApi family = familyStatus();
+        if (family != null) {
+            for (UUID id : tagged.keySet()) {
+                Player player = plugin.getServer().getPlayer(id);
+                if (player != null) {
+                    family.clearStatus(player, "scde");
+                }
+            }
+        }
         for (CombatState state : tagged.values()) {
             state.cancel();
         }
         tagged.clear();
         effectManager.stop();
+    }
+
+    private FamilyStatusApi familyStatus() {
+        return Bukkit.getServicesManager().load(FamilyStatusApi.class);
     }
 
     public boolean isTagged(Player player) {
@@ -102,6 +122,12 @@ public final class CombatManager {
 
         if (isFreshTag) {
             announceTagged(player);
+        } else if (config.showRetagFlash() && config.retagResetsTimer()) {
+            // a hit while already tagged that actually resets the timer -
+            // actionbar flash only (reuses the same fresh-tag flash
+            // mechanism), no title/sound. Nothing to flash about if the
+            // timer didn't reset (retag-resets-timer off).
+            startTagFlash(player);
         }
     }
 
@@ -111,8 +137,33 @@ public final class CombatManager {
             return;
         }
         state.cancel();
+        cancelFlash(player.getUniqueId());
         effectManager.restore(player);
+        FamilyStatusApi family = familyStatus();
+        if (family != null) {
+            family.clearStatus(player, "scde");
+        }
         announceReleased(player);
+    }
+
+    /** State-machine cleanup for quit specifically - reapplying frozen
+     * effects on a player mid-disconnect isn't reliable (see {@link
+     * EffectManager#stashForRelog}'s doc), so this stashes them for their
+     * next join instead of calling {@link #release}'s normal immediate
+     * {@code restore}. No announce* calls either - nothing to show an
+     * about-to-disconnect player. */
+    public void releaseOnQuit(Player player) {
+        CombatState state = tagged.remove(player.getUniqueId());
+        if (state == null) {
+            return;
+        }
+        state.cancel();
+        cancelFlash(player.getUniqueId());
+        effectManager.stashForRelog(player);
+        FamilyStatusApi family = familyStatus();
+        if (family != null) {
+            family.clearStatus(player, "scde");
+        }
     }
 
     /** State-machine cleanup only, for death - deliberately does NOT
@@ -123,6 +174,18 @@ public final class CombatManager {
         CombatState state = tagged.remove(player.getUniqueId());
         if (state != null) {
             state.cancel();
+        }
+        cancelFlash(player.getUniqueId());
+        FamilyStatusApi family = familyStatus();
+        if (family != null) {
+            family.clearStatus(player, "scde");
+        }
+    }
+
+    private void cancelFlash(UUID id) {
+        BukkitTask flashTask = flashTasks.remove(id);
+        if (flashTask != null) {
+            flashTask.cancel();
         }
     }
 
@@ -142,6 +205,7 @@ public final class CombatManager {
             return;
         }
         long totalMs = Math.max(1, config.combatDuration().toMillis());
+        FamilyStatusApi family = familyStatus();
         for (UUID id : tagged.keySet()) {
             Player player = plugin.getServer().getPlayer(id);
             CombatState state = tagged.get(id);
@@ -149,13 +213,75 @@ public final class CombatManager {
                 continue;
             }
             long elapsedMs = totalMs - state.millisRemaining();
-            sendActionBar(player, buildCombatText(state, elapsedMs, totalMs));
+            if (family != null) {
+                family.setStatus(player, "scde", buildFamilyFragment(state, elapsedMs, totalMs));
+            } else {
+                sendActionBar(player, buildCombatText(state, elapsedMs, totalMs));
+            }
         }
     }
 
     private String buildCombatText(CombatState state, long elapsedMs, long totalMs) {
         String suffix = config.showDisabledText() ? " - effects disabled (" : " (";
-        return "" + phaseColor(elapsedMs, totalMs) + "✦ In Combat" + suffix + state.secondsRemaining() + "s)";
+        return "" + config.actionbarIconColor() + "✦ " + phaseColor(elapsedMs, totalMs)
+                + "In Combat" + suffix + state.secondsRemaining() + "s)";
+    }
+
+    /** Compact icon+seconds fragment for SCDCC's combined actionbar - the
+     * icon renders in the product's own configured color, the seconds in
+     * the usual red/gold/yellow phase fade. */
+    private Component buildFamilyFragment(CombatState state, long elapsedMs, long totalMs) {
+        return LEGACY.deserialize("" + config.actionbarIconColor() + "✦ "
+                + phaseColor(elapsedMs, totalMs) + state.secondsRemaining() + "s");
+    }
+
+    /** Same text as {@link #buildCombatText}, but with a flashing yellow/
+     * white "(Tagged!) " prefix for the first second after a fresh tag (or
+     * a retag that reset the timer) - dark_red for the countdown itself
+     * during that window, not yet phase-graded. Mirrors the sibling
+     * plugin's own fresh-tag flash exactly. */
+    private String buildTaggedFlashText(CombatState state, boolean flashOn) {
+        String suffix = config.showDisabledText() ? " - effects disabled (" : " (";
+        ChatColor flashColor = flashOn ? ChatColor.YELLOW : ChatColor.WHITE;
+        return "" + flashColor + ChatColor.BOLD + "(Tagged!) " + config.actionbarIconColor()
+                + "✦ " + ChatColor.DARK_RED + "In Combat" + suffix + state.secondsRemaining() + "s)";
+    }
+
+    /** Compact flash variant of {@link #buildFamilyFragment} for SCDCC's
+     * combined actionbar during the fresh-tag/retag flash window. */
+    private Component buildFamilyFlashFragment(CombatState state, boolean flashOn) {
+        ChatColor flashColor = flashOn ? ChatColor.YELLOW : ChatColor.WHITE;
+        return LEGACY.deserialize("" + flashColor + ChatColor.BOLD + "(Tagged!) "
+                + config.actionbarIconColor() + "✦ " + ChatColor.DARK_RED + state.secondsRemaining() + "s");
+    }
+
+    /** Runs at 100ms resolution (2 ticks) for exactly the first second after
+     * a fresh tag (or a timer-resetting retag) then self-cancels;
+     * {@link #tickActionBars}'s normal 1/sec cadence takes over seamlessly
+     * afterward. Bounded to 10 short-lived packets per call, not a
+     * sustained cost. */
+    private void startTagFlash(Player player) {
+        UUID id = player.getUniqueId();
+        cancelFlash(id);
+        int[] iteration = {0};
+        BukkitTask[] holder = new BukkitTask[1];
+        holder[0] = plugin.getServer().getScheduler().runTaskTimer(plugin, () -> {
+            CombatState state = tagged.get(id);
+            if (state == null || !player.isOnline() || iteration[0] >= 10) {
+                holder[0].cancel();
+                flashTasks.remove(id);
+                return;
+            }
+            boolean flashOn = iteration[0] % 2 == 0;
+            FamilyStatusApi family = familyStatus();
+            if (family != null) {
+                family.setStatus(player, "scde", buildFamilyFlashFragment(state, flashOn));
+            } else {
+                sendActionBar(player, buildTaggedFlashText(state, flashOn));
+            }
+            iteration[0]++;
+        }, 0L, 2L);
+        flashTasks.put(id, holder[0]);
     }
 
     /** Red -> gold -> yellow fade across the countdown, in even thirds -
@@ -179,6 +305,9 @@ public final class CombatManager {
         }
         if (config.combatSound() != null) {
             player.playSound(player.getLocation(), config.combatSound(), config.combatVolume(), config.combatPitch());
+        }
+        if (config.showActionBar()) {
+            startTagFlash(player);
         }
     }
 

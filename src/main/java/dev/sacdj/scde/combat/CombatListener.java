@@ -7,11 +7,13 @@ import org.bukkit.GameMode;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
+import org.bukkit.entity.Snowball;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 
 /** Translates real PvP damage into tag calls, same pattern as the sibling
@@ -44,6 +46,13 @@ public final class CombatListener implements Listener {
 
         boolean isRanged = rawDamager instanceof Projectile;
         if (isRanged && !config.rangedAttacksTag()) {
+            return;
+        }
+        // snowballs deal 0 damage to players - a harmless toss shouldn't be
+        // able to tag someone into combat the same way a real hit does, so
+        // this defaults off (excluded) rather than needing an admin to find
+        // and disable it after the fact.
+        if (rawDamager instanceof Snowball && !config.snowballsTag()) {
             return;
         }
 
@@ -97,10 +106,17 @@ public final class CombatListener implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         // NOT the same as death - potion effects are part of the player's
-        // saved NBT and persist across a relog, so this runs the normal
-        // release()->restore() path (reapply, then let vanilla's own
-        // save-on-quit persist it), not a discard.
-        combat.release(event.getPlayer());
+        // saved NBT and persist across a relog. NOT the normal release()
+        // either, though - a player mid-disconnect isn't somewhere to trust
+        // an immediate addPotionEffect() landing in what actually gets
+        // saved (see EffectManager#stashForRelog); releaseOnQuit stashes
+        // instead, reapplied on their next join.
+        combat.releaseOnQuit(event.getPlayer());
+    }
+
+    @EventHandler
+    public void onJoin(PlayerJoinEvent event) {
+        effects.reapplyStashed(event.getPlayer());
     }
 
     private void maybeTag(Player player) {

@@ -4,6 +4,11 @@ main: dev.sacdj.scde.ScdePlugin
 api-version: '26.2'
 author: sacdj
 description: Suppresses potion/status effects (speed, invisibility, regeneration, ...) during PvP combat, using the same hit + proximity tagging model as Combat Disabled Items.
+# entirely optional - SCDCC only adds a combined actionbar/shared team
+# roster with sibling SCDI-family products if installed; this plugin works
+# completely standalone without it. softdepend just means "load it first
+# if present", not "require it".
+softdepend: [SCDCC]
 # classic plugin.yml, not paper-plugin.yml - same portability rationale as
 # the sibling Combat Disabled Items plugin: plain plugin.yml + a standard
 # JavaPlugin main class loads on Spigot/CraftBukkit/Paper/Purpur/Pufferfish
