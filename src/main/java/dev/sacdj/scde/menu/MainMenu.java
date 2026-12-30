@@ -1,6 +1,7 @@
 package dev.sacdj.scde.menu;
 
 import dev.sacdj.scde.config.ScdeConfig;
+import dev.sacdj.scde.dummy.DummyManager;
 import dev.sacdj.scde.util.ChatInputManager;
 import net.md_5.bungee.api.ChatColor;
 import net.md_5.bungee.api.chat.ClickEvent;
@@ -35,7 +36,9 @@ public final class MainMenu implements MenuScreen {
         inv.setItem(11, MenuItems.nav(Material.SPYGLASS, "Proximity", "Tag by nearby range, no hit required."));
         inv.setItem(12, MenuItems.nav(Material.NOTE_BLOCK, "Sounds", "Combat/safe sound, pitch, volume."));
         inv.setItem(13, MenuItems.nav(Material.OAK_SIGN, "Display", "Actionbar and title toggles."));
-        inv.setItem(17, MenuItems.nav(Material.WHITE_BANNER, "Teams",
+        inv.setItem(14, MenuItems.nav(Material.ARMOR_STAND, "Dummies",
+                "Per-dummy invincible/pinned toggles and removal.", "Needs SCDCC installed."));
+        inv.setItem(22, MenuItems.nav(Material.WHITE_BANNER, "Teams",
                 "Click for the team commands - any player can use these."));
         return inv;
     }
@@ -48,7 +51,8 @@ public final class MainMenu implements MenuScreen {
             case 11 -> new ProximityMenu(config, chatInput);
             case 12 -> new SoundsMenu(config, chatInput);
             case 13 -> new DisplayMenu(config, chatInput);
-            case 17 -> {
+            case 14 -> new DummyListMenu(config, chatInput, Bukkit.getServicesManager().load(DummyManager.class));
+            case 22 -> {
                 showTeamCommands(player);
                 yield null;
             }

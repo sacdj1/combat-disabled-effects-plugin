@@ -38,6 +38,13 @@ public final class SoundsMenu implements MenuScreen {
                 String.valueOf(config.raw().getDouble("sounds.safe-pitch"))));
         inv.setItem(14, MenuItems.editable(Material.CLOCK, "Safe volume",
                 String.valueOf(config.raw().getDouble("sounds.safe-volume"))));
+        inv.setItem(16, MenuItems.toggle("Play retag sound", config.playRetagSound(),
+                "A hit while already tagged that resets the timer",
+                "normally only gets the actionbar flash - on adds a sound."));
+        inv.setItem(17, MenuItems.editable(Material.NOTE_BLOCK, "Retag sound",
+                config.raw().getString("sounds.retag")));
+        inv.setItem(18, MenuItems.editable(Material.CLOCK, "Retag pitch",
+                String.valueOf(config.raw().getDouble("sounds.retag-pitch"))));
         return inv;
     }
 
@@ -51,6 +58,12 @@ public final class SoundsMenu implements MenuScreen {
             case 12 -> promptString(player, manager, "sounds.safe", "the safe sound id");
             case 13 -> promptDouble(player, manager, "sounds.safe-pitch", "the safe pitch (0.5-2.0)");
             case 14 -> promptDouble(player, manager, "sounds.safe-volume", "the safe volume (0.0-1.0+)");
+            case 16 -> {
+                config.set("sounds.play-retag-sound", !config.playRetagSound());
+                manager.open(player, new SoundsMenu(config, chatInput));
+            }
+            case 17 -> promptString(player, manager, "sounds.retag", "the retag sound id");
+            case 18 -> promptDouble(player, manager, "sounds.retag-pitch", "the retag pitch (0.5-2.0)");
             default -> {
             }
         }

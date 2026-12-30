@@ -16,10 +16,10 @@ softdepend: [SCDCC]
 commands:
   scde:
     description: Combat Disabled Effects command.
-    usage: /scde <reload|status|team|debug|config>
-# no top-level command permission - status/team are meant for any player;
-# admin-only subcommands (reload, config, debug) check scde.admin
-# individually in ScdeCommand.
+    usage: /scde <reload|status|team|dummy|debug|config>
+# no top-level command permission - status/team/dummy (when allowed by
+# config) are meant for any player; admin-only subcommands (reload,
+# config, debug) check scde.admin individually in ScdeCommand.
 permissions:
   scde.admin:
     description: Access to /scde admin subcommands (reload, config, debug).

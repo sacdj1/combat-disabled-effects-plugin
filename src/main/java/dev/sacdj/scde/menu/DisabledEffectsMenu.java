@@ -4,31 +4,41 @@ import dev.sacdj.scde.config.ScdeConfig;
 import dev.sacdj.scde.util.ChatInputManager;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
+import org.bukkit.Color;
 import org.bukkit.Material;
-import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.PotionMeta;
 import org.bukkit.potion.PotionEffectType;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
-import java.util.Locale;
 
-/** The list of potion effect types suppressed while tagged - a real,
- * unlimited list, same "click an entry to remove it, + Add prompts chat"
- * pattern as the sibling item-disabling plugin's CustomItemsMenu. */
+/** Every vanilla potion effect as its own toggle - no chat-input add/remove
+ * flow, since the full effect roster (40 as of 26.2) comfortably fits the
+ * menu's usable slots. An enchanted (glinting) potion means that effect is
+ * currently in combat.disabled-effects.types; a plain one means it's
+ * allowed to work normally during combat. Click any entry to flip it. */
 public final class DisabledEffectsMenu implements MenuScreen {
+
+    private static final Color DEFAULT_POTION_COLOR = Color.fromRGB(0xF8, 0x18, 0xB8);
 
     private final ScdeConfig config;
     private final ChatInputManager chatInput;
-    private final List<String> ids;
+    private final List<PotionEffectType> types;
 
     public DisabledEffectsMenu(ScdeConfig config, ChatInputManager chatInput) {
         this.config = config;
         this.chatInput = chatInput;
-        this.ids = config.disabledEffectTypeIds();
+        this.types = new ArrayList<>();
+        for (PotionEffectType type : Registry.EFFECT) {
+            types.add(type);
+        }
+        types.sort(Comparator.comparing(type -> type.getKey().getKey()));
     }
 
     @Override
@@ -39,14 +49,13 @@ public final class DisabledEffectsMenu implements MenuScreen {
             inv.setItem(i, MenuItems.filler());
         }
         inv.setItem(0, MenuItems.nav(Material.ARROW, "<- Back"));
-        inv.setItem(4, addButton());
 
         int slot = 9;
-        for (String id : ids) {
+        for (PotionEffectType type : types) {
             if (slot >= 54) {
                 break;
             }
-            inv.setItem(slot, effectItem(id));
+            inv.setItem(slot, effectItem(type));
             slot++;
         }
         return inv;
@@ -58,51 +67,44 @@ public final class DisabledEffectsMenu implements MenuScreen {
             manager.open(player, new MainMenu(config, chatInput));
             return;
         }
-        if (slot == 4) {
-            player.closeInventory();
-            player.sendMessage(ChatColor.YELLOW + "Type an effect id (e.g. \"speed\", \"invisibility\"):");
-            chatInput.awaitInput(player, input -> {
-                String id = input.trim().toLowerCase(Locale.ROOT);
-                if (resolve(id) == null) {
-                    player.sendMessage(ChatColor.RED + "Unknown effect: " + id);
-                } else {
-                    config.addDisabledEffectType(id);
-                    player.sendMessage(ChatColor.GREEN + "Added.");
-                }
-                manager.open(player, new DisabledEffectsMenu(config, chatInput));
-            });
+        int index = slot - 9;
+        if (index < 0 || index >= types.size()) {
             return;
         }
-        int index = slot - 9;
-        if (index >= 0 && index < ids.size()) {
-            config.removeDisabledEffectType(index);
-            player.sendMessage(ChatColor.GREEN + "Removed.");
-            manager.open(player, new DisabledEffectsMenu(config, chatInput));
+        String id = types.get(index).getKey().getKey();
+        if (config.disabledEffectTypeIds().contains(id)) {
+            config.removeDisabledEffectType(id);
+        } else {
+            config.addDisabledEffectType(id);
         }
+        manager.open(player, new DisabledEffectsMenu(config, chatInput));
     }
 
-    private PotionEffectType resolve(String id) {
-        return Registry.EFFECT.get(NamespacedKey.minecraft(id));
-    }
-
-    private ItemStack addButton() {
-        ItemStack item = new ItemStack(Material.EMERALD);
+    private ItemStack effectItem(PotionEffectType type) {
+        String id = type.getKey().getKey();
+        boolean disabled = config.disabledEffectTypeIds().contains(id);
+        ItemStack item = new ItemStack(Material.POTION);
         ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(ChatColor.GREEN + "+ Add effect");
-        meta.setLore(List.of(
-                ChatColor.DARK_GRAY + "Click, then type an effect id in chat:",
-                ChatColor.DARK_GRAY + "e.g. \"speed\", \"invisibility\""));
+        meta.setDisplayName((disabled ? ChatColor.GREEN : ChatColor.GRAY) + label(id)
+                + ChatColor.DARK_GRAY + " [" + (disabled ? "DISABLED IN COMBAT" : "allowed") + "]");
+        meta.setLore(List.of(ChatColor.DARK_GRAY + "Click to toggle."));
+        meta.setEnchantmentGlintOverride(disabled);
+        if (meta instanceof PotionMeta potionMeta) {
+            Color color = type.getColor();
+            potionMeta.setColor(color != null ? color : DEFAULT_POTION_COLOR);
+        }
         item.setItemMeta(meta);
         return item;
     }
 
-    private ItemStack effectItem(String id) {
-        PotionEffectType type = resolve(id);
-        ItemStack item = new ItemStack(type != null ? Material.POTION : Material.BARRIER);
-        ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(ChatColor.AQUA + id + (type == null ? ChatColor.RED + " (unresolved)" : ""));
-        meta.setLore(List.of(ChatColor.DARK_GRAY + "Click to remove."));
-        item.setItemMeta(meta);
-        return item;
+    private String label(String id) {
+        String[] words = id.split("_");
+        StringBuilder label = new StringBuilder();
+        for (String word : words) {
+            if (!word.isEmpty()) {
+                label.append(Character.toUpperCase(word.charAt(0))).append(word.substring(1)).append(' ');
+            }
+        }
+        return label.toString().trim();
     }
 }

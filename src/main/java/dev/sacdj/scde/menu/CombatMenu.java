@@ -38,6 +38,8 @@ public final class CombatMenu implements MenuScreen {
                 "Brief actionbar flash when a hit retags, same as a fresh tag."));
         inv.setItem(15, MenuItems.toggle("Reset on death", config.resetOnDeath()));
         inv.setItem(16, MenuItems.toggle("Ignore creative", config.ignoreCreative()));
+        inv.setItem(17, MenuItems.toggle("Persist timer through relog", config.persistTimerThroughRelog(),
+                "Discourages combat logging - quitting mid-tag doesn't", "end it; the timer keeps running."));
         inv.setItem(18, MenuItems.toggle("Ranged attacks tag", config.rangedAttacksTag()));
         inv.setItem(19, MenuItems.toggle("Snowballs tag", config.snowballsTag(),
                 "Off by default - snowballs deal 0 damage to players."));
@@ -47,10 +49,18 @@ public final class CombatMenu implements MenuScreen {
                 "Hitting a teammate still tags you."));
         inv.setItem(22, MenuItems.toggle("Team tag victim", config.teamTagVictim(),
                 "Being hit by a teammate tags you."));
+        inv.setItem(23, MenuItems.toggle("Teams enabled", config.teamsEnabled(),
+                "Off disables /scde team entirely - for a server", "running its own faction/party plugin instead."));
         inv.setItem(24, MenuItems.toggle("Passive restore", config.passiveRestore(),
                 "Safety net: periodically re-verify untagged players have nothing left frozen."));
         inv.setItem(25, MenuItems.editable(Material.CLOCK, "Passive restore interval (ticks)",
                 String.valueOf(config.passiveRestoreIntervalTicks())));
+        inv.setItem(26, MenuItems.toggle("Keep effect on death", config.keepEffectOnDeath(),
+                "Off: frozen effects are discarded on death, like vanilla.", "On: they survive death, restored normally later."));
+        inv.setItem(27, MenuItems.toggle("Snowballs deal damage", config.snowballsDealDamage(),
+                "Off by default - restores pre-1.0-era vanilla behavior", "of snowballs actually dealing damage to players."));
+        inv.setItem(28, MenuItems.toggle("Snowballs knockback", config.snowballsKnockback(),
+                "Off by default - an explicit push in the snowball's own", "direction of travel, independent of tag/damage above."));
         return inv;
     }
 
@@ -79,11 +89,13 @@ public final class CombatMenu implements MenuScreen {
             case 14 -> toggleAndRefresh(player, manager, "combat.show-retag-flash", config.showRetagFlash());
             case 15 -> toggleAndRefresh(player, manager, "combat.reset-on-death", config.resetOnDeath());
             case 16 -> toggleAndRefresh(player, manager, "combat.ignore-creative", config.ignoreCreative());
+            case 17 -> toggleAndRefresh(player, manager, "combat.persist-timer-through-relog", config.persistTimerThroughRelog());
             case 18 -> toggleAndRefresh(player, manager, "combat.ranged-attacks-tag", config.rangedAttacksTag());
             case 19 -> toggleAndRefresh(player, manager, "combat.snowballs-tag", config.snowballsTag());
             case 20 -> toggleAndRefresh(player, manager, "combat.hit-tagging-enabled", config.hitTaggingEnabled());
             case 21 -> toggleAndRefresh(player, manager, "combat.team-tag-attacker", config.teamTagAttacker());
             case 22 -> toggleAndRefresh(player, manager, "combat.team-tag-victim", config.teamTagVictim());
+            case 23 -> toggleAndRefresh(player, manager, "teams.enabled", config.teamsEnabled());
             case 24 -> toggleAndRefresh(player, manager, "combat.passive-restore", config.passiveRestore());
             case 25 -> {
                 player.closeInventory();
@@ -97,6 +109,9 @@ public final class CombatMenu implements MenuScreen {
                     manager.open(player, new CombatMenu(config, chatInput));
                 });
             }
+            case 26 -> toggleAndRefresh(player, manager, "combat.keep-effect-on-death", config.keepEffectOnDeath());
+            case 27 -> toggleAndRefresh(player, manager, "combat.snowballs-deal-damage", config.snowballsDealDamage());
+            case 28 -> toggleAndRefresh(player, manager, "combat.snowballs-knockback", config.snowballsKnockback());
             default -> {
             }
         }

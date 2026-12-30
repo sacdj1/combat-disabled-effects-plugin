@@ -4,6 +4,11 @@
 combat:
   duration-ms: 10000
   hit-tagging-enabled: true
+  # hitting a test dummy tags the attacker, same as hitting a real player.
+  # Needs SCDCC installed for dummies to exist at all.
+  dummy-tagging: true
+  # off by default: only scde.admin players can spawn a test dummy.
+  dummy-allow-player-spawn: false
   tag-attacker: true
   tag-victim: true
   pve-mode: false
@@ -11,12 +16,51 @@ combat:
   # a hit that retags (resets the timer while already tagged) also gets
   # the same brief actionbar flash a fresh tag does.
   show-retag-flash: true
+  # how fast the "(Tagged!)" flash alternates white/yellow, in ticks per
+  # color - 1 (fastest) is every tick. Always covers the same ~1s total
+  # window regardless of this value.
+  tag-flash-interval-ticks: 3
+  # off by default: anti-camping safety net. If the same attacker kills the
+  # same victim spawn-kill-protection-threshold times within the window,
+  # the victim stops being taggable BY THAT SPECIFIC ATTACKER for
+  # spawn-kill-protection-duration-seconds - effects go back to normal so
+  # they have a real chance to escape/gear up instead of getting
+  # re-suppressed the instant they respawn into the same camper. Doesn't
+  # block damage - a camper can still hit/kill them, this only stops the
+  # tag itself from re-latching.
+  spawn-kill-protection-enabled: false
+  spawn-kill-protection-threshold: 3
+  spawn-kill-protection-window-seconds: 120
+  spawn-kill-protection-duration-seconds: 30
   reset-on-death: false
+  # off: a frozen effect is discarded on death, same as vanilla wiping all
+  # active effects on death - never resurrected onto the respawned player
+  # later. on: the frozen snapshot survives death untouched instead,
+  # restored normally whenever combat actually ends.
+  keep-effect-on-death: false
+  # discourages combat logging: quitting mid-tag does NOT end the tag when
+  # this is on - the countdown keeps running server-side regardless of
+  # connection state, and relogging before it expires drops the player
+  # right back into combat, actionbar and all. Only a genuinely offline
+  # expiry or an actual death still fully clears the tag.
+  persist-timer-through-relog: true
   ignore-creative: false
   ranged-attacks-tag: true
   # snowballs deal 0 damage to players - off by default so a harmless toss
   # can't tag someone into combat the way a real hit does.
   snowballs-tag: false
+  # off by default: restores the old (pre-1.0-era) vanilla behavior of
+  # snowballs actually dealing damage to players, not just knockback. When
+  # on, the resulting real damage event handles tagging through the normal
+  # PvP path - snowballs-tag above doesn't need to also be on.
+  snowballs-deal-damage: false
+  snowballs-damage-amount: 1.0
+  # off by default: vanilla snowballs already give a target a small
+  # physics push on impact, but it's easy to miss - this is a separate,
+  # explicit knockback in the snowball's own direction of travel,
+  # independent of snowballs-tag/snowballs-deal-damage above.
+  snowballs-knockback: false
+  snowballs-knockback-strength: 0.6
   team-tag-attacker: true
   team-tag-victim: false
   # safety net: periodically re-verify anyone NOT currently tagged has no
@@ -31,27 +75,24 @@ disabled-effects:
   # effect type ids (minecraft: namespace optional), resolved via
   # Registry.EFFECT - unlike item disabling, there's no small canonical
   # "everyone cares about these" set of effects, so this is a flat,
-  # fully admin-editable list, not named per-type booleans.
+  # fully admin-editable list, not named per-type booleans. Defaults to
+  # just Strength - the Disabled Effects menu can toggle any of the 40
+  # vanilla effects on/off from here, but the shipped default stays
+  # minimal rather than assuming every server wants everything frozen.
   types:
-    - "speed"
-    - "invisibility"
-    - "night_vision"
-    - "jump_boost"
-    - "fire_resistance"
-    - "water_breathing"
-    - "regeneration"
     - "strength"
-    - "resistance"
-    - "absorption"
-    - "health_boost"
-    - "slow_falling"
-    - "haste"
-    - "luck"
   # per-effect override: lets ONE effect type restore earlier (or later)
   # than the rest of the player's combat tag, on its own timer starting
   # from the moment IT got suppressed. Each entry: {type: "...", duration-ms: N}
   # 0/omitted duration-ms (or no entry at all) = use combat.duration-ms.
   duration-overrides: []
+  # lets ONE effect type only get disabled at/above a certain tier, instead
+  # of any amplifier. Amplifier is 0-indexed (0 = level I, 1 = level II,
+  # ...). Each entry: {type: "...", min-amplifier: N}. 0/omitted (or no
+  # entry at all) = disable at any amplifier, today's default behavior.
+  # Example: [{type: "strength", min-amplifier: 1}] only disables
+  # Strength II and stronger.
+  min-amplifier: []
 
 proximity:
   enabled: false
@@ -61,24 +102,143 @@ proximity:
   team-tag-proximity: false
   interval-ticks: 5
 
+commands:
+  # off by default: /scde config list and /scde config get <key> (both
+  # read-only) stay admin-only, same as before this setting existed. On
+  # lets any player run those two to see the server's current settings -
+  # config set (and every other admin subcommand) always stays admin-only
+  # regardless of this.
+  allow-player-settings-view: false
+
 teams:
+  # off lets a server that already runs its own faction/party plugin
+  # disable /scde team entirely instead of the two colliding.
+  enabled: true
   request-timeout-seconds: 30
 
+# "one-shot" = a player's first hit of a fresh encounter (not already
+# tagged going in) is also the killing blow - broadcast server-wide when
+# announce is on. If SCDCC is installed, this defers to its own shared
+# one-shot.* settings instead, so a hit via SCDI still counts toward the
+# same fresh-encounter state.
+one-shot:
+  announce: true
+  # empty (default) = the original built-in line: "✦ <player> was
+  # ONE-SHOT!". Any other value replaces it entirely - {player}/{attacker}
+  # are substituted for the victim's/attacker's name, & is
+  # translated to color codes.
+  # Clear it back to "" any time to get the original line back.
+  message: ""
+  ignore-tag: false
+  cooldown-enabled: false
+  cooldown-seconds: 10
+  no-tag-attacker-on-kill: false
+  no-tag-victim-on-kill: true
+  # empty (default) = no sound - a one-shot already broadcasts a chat
+  # message, so this is opt-in, not on by default.
+  sound: ""
+  sound-pitch: 1.0
+  sound-volume: 1.0
+  # off (default): only players near the victim's death location hear it.
+  # on: every online player hears it, matching the broadcast message.
+  sound-global: false
+
+# overrides vanilla's own death message ("X was slain by Y") - empty
+# (default) leaves it completely untouched. Only applies to a real PvP
+# kill (a death with a player killer). {player} = victim's name,
+# {attacker} = killer's name, & = color codes.
+death:
+  message: ""
+
 sounds:
-  combat: "block.note_block.bit"
-  combat-pitch: 0.5
+  combat: "block.conduit.deactivate"
+  combat-pitch: 2.0
   combat-volume: 1.0
-  safe: "block.note_block.bit"
-  safe-pitch: 1.0
+  safe: "block.beacon.activate"
+  safe-pitch: 2.0
   safe-volume: 1.0
+  # off by default: a retag (a hit while already tagged that resets the
+  # timer) only gets the actionbar flash, no sound - on adds this sound too.
+  play-retag-sound: false
+  retag: "block.note_block.bit"
+  retag-pitch: 1.5
+  retag-volume: 1.0
 
 display:
   actionbar: true
-  # fixed color for the "✦" icon specifically, independent of the red/gold/
+  # the icon glyph itself, shown in the actionbar/title/floating timer.
+  icon: "✦"
+  # fixed color for the icon specifically, independent of the red/gold/
   # yellow phase-fade on the countdown digits next to it. Default AQUA to
   # visually distinguish from the sibling item-disabling plugin's default
   # GOLD, particularly once both icons show together in a combined
   # actionbar (see SCDCC, an optional shared component).
   icon-color: "AQUA"
   show-disabled-text: true
+  # full control over the actionbar sentence's wording/word order, beyond
+  # just the icon/color/suffix-toggle above. Placeholders: {icon}
+  # (pre-colored icon glyph), {phase} (a raw color code matching the
+  # current red/gold/yellow countdown fade - applies to whatever follows
+  # it, same as any other color code), {seconds} (the plain number),
+  # {disabled-text} (" - effects disabled", or empty when
+  # show-disabled-text above is off). Defaults reproduce today's exact
+  # wording.
+  actionbar-format: "{icon} {phase}In Combat{disabled-text} ({seconds}s)"
+  # same placeholders, for the compact fragment shown in SCDCC's combined
+  # actionbar instead of the full sentence above.
+  actionbar-family-format: "{icon} {phase}{seconds}s"
   title-on-tag: true
+  # fade-in/stay/fade-out for the fresh-tag title popup, in ms.
+  title-fade-in-ms: 0
+  title-stay-ms: 1000
+  title-fade-out-ms: 250
+  # off by default: the fresh-tag actionbar flash prefixes "(Tagged!) ".
+  # On replaces it with tag-flash-symbol - much more compact in a combined
+  # actionbar where two or three products' own "(Tagged!) " prefixes would
+  # otherwise all show at once.
+  tag-flash-use-symbol: false
+  tag-flash-symbol: "⚔"
+  # off by default: an alternate/additional countdown display via the
+  # BELOW_NAME scoreboard slot (a small number under the player's
+  # nametag), same as the original datapack's own show_timer_above_head
+  # setting - independent of show-timer-text-display below, both can be
+  # on at once. BELOW_NAME is a single GLOBAL slot shared by the whole
+  # server (and by every SCDI-family product, if more than one has this
+  # on at once) - only turn this on in ONE product at a time unless
+  # you're fine with them fighting over the slot.
+  show-timer-above-head: false
+  # floating countdown that follows above a tagged player's head - a real
+  # in-world text_display entity, not the actionbar/title. On by default.
+  show-timer-text-display: true
+  # off: the floating timer display's icon keeps its own fixed color
+  # above, only the seconds phase-fade/flash - matches how the actionbar
+  # already renders it. On restores the icon also following that color.
+  timer-icon-follows-phase: false
+  # ticks the floating timer display smoothly glides over on each
+  # reposition instead of snapping instantly. 0 disables smoothing.
+  timer-teleport-duration-ticks: 3
+  # when multiple effect types are frozen on the same player at once,
+  # spread their cancel-display glyphs apart instead of stacking them all
+  # at the identical position.
+  effect-particle-spread: true
+  # off: one glyph above the head per frozen effect. on: several smaller
+  # glyphs distributed around the whole body each burst, closer to how a
+  # real potion effect's ambient particle cloud actually looks.
+  effect-particle-swirl-style: false
+  # each cancel-display glyph re-teleports to track the player's current
+  # position for its short lifetime instead of staying put where it
+  # spawned - a real potion particle cloud moves with the player.
+  effect-particle-follow-player: true
+  # hides a player's own cancel-display glyphs from their own client while
+  # everyone else still sees them normally - useful if they read as
+  # clutter in your own first-person view.
+  effect-particle-hide-own: false
+  # how far (blocks) from the player's center the glyphs spawn.
+  effect-particle-radius: 0.6
+  # uniform size multiplier for the glyphs.
+  effect-particle-scale: 0.7
+  # how often (ticks) a fresh burst spawns for each still-frozen effect.
+  effect-particle-interval-ticks: 20
+  # how long (ticks) each individual glyph instance lives before
+  # disappearing.
+  effect-particle-lifetime-ticks: 14
